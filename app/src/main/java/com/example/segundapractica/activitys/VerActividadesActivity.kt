@@ -1,49 +1,30 @@
 package com.example.segundapractica.activitys
 
-import android.widget.Toast
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.segundapractica.componentes.ActividadCard
-import com.example.segundapractica.config.RetrofitInstance
 import com.example.segundapractica.data.modelos.Tarea
-import com.example.segundapractica.notifications.NotificationHelper
+import com.example.segundapractica.data.repository.AgendaRepository
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VerActividadesActivity(onNavigateBack: () -> Unit) {
     val context = LocalContext.current
+    val repository = remember { AgendaRepository(context) }
     val scope = rememberCoroutineScope()
 
     var tareas by remember { mutableStateOf<List<Tarea>>(emptyList()) }
@@ -54,11 +35,9 @@ fun VerActividadesActivity(onNavigateBack: () -> Unit) {
         scope.launch {
             cargando = true; error = ""
             try {
-                val response = RetrofitInstance.apiService.obtenerTareas()
-                if (response.isSuccessful) tareas = response.body() ?: emptyList()
-                else error = "Error al cargar: ${response.code()}"
+                tareas = repository.getTareas()
             } catch (e: Exception) {
-                error = "Error de conexión: ${e.message}"
+                error = "Error: ${e.message}"
             } finally {
                 cargando = false
             }
@@ -89,13 +68,18 @@ fun VerActividadesActivity(onNavigateBack: () -> Unit) {
         }
     ) { paddingValues ->
         when {
-            cargando -> Box(modifier = Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            error.isNotBlank() -> Box(modifier = Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
-                Text("❌ $error", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.error)
-            }
-            tareas.isEmpty() -> Box(modifier = Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
+            cargando -> Box(
+                modifier = Modifier.fillMaxSize().padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) { CircularProgressIndicator() }
+            error.isNotBlank() -> Box(
+                modifier = Modifier.fillMaxSize().padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) { Text("❌ $error", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.error) }
+            tareas.isEmpty() -> Box(
+                modifier = Modifier.fillMaxSize().padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("📭", style = MaterialTheme.typography.displayMedium)
                     Text("No hay actividades agendadas", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
@@ -109,32 +93,71 @@ fun VerActividadesActivity(onNavigateBack: () -> Unit) {
             ) {
                 item {
                     Text(
-                        text = "${tareas.size} actividad${if (tareas.size != 1) "es" else ""} encontrada${if (tareas.size != 1) "s" else ""}",
+                        "${tareas.size} actividad${if (tareas.size != 1) "es" else ""} encontrada${if (tareas.size != 1) "s" else ""}",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 4.dp)
                     )
                 }
                 items(tareas, key = { it.id ?: it.tituloTarea }) { tarea ->
-                    ActividadCard(
-                        tarea = tarea,
-                        onEliminar = { id ->
-                            scope.launch {
-                                try {
-                                    val response = RetrofitInstance.apiService.eliminarTarea(id)
-                                    if (response.isSuccessful) {
-                                        NotificationHelper.cancelarNotificacionesActividad(context, id)
-                                        tareas = tareas.filter { it.id != id }
-                                        Toast.makeText(context, "Actividad eliminada", Toast.LENGTH_SHORT).show()
-                                    }
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Error al eliminar: ${e.message}", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
+                    TareaReadOnlyCard(tarea = tarea)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TareaReadOnlyCard(tarea: Tarea) {
+    val prioridadColor = when (tarea.prioridadTarea) {
+        "Alta" -> Color(0xFFE53935)
+        "Media" -> Color(0xFFFB8C00)
+        else -> Color(0xFF43A047)
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Text(
+                    tarea.tituloTarea,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = prioridadColor.copy(alpha = 0.15f)
+                ) {
+                    Text(
+                        tarea.prioridadTarea,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = prioridadColor,
+                            fontWeight = FontWeight.Bold
+                        )
                     )
                 }
             }
+            if (tarea.descripcionTarea.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(tarea.descripcionTarea, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (tarea.fechaActividad.isNotBlank()) {
+                    Text("📅 ${tarea.fechaActividad}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                if (tarea.horaActividad.isNotBlank()) {
+                    Text("🕐 ${tarea.horaActividad}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Text("📂 ${tarea.categoriaTarea}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

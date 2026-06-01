@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "com.example.segundapractica"
-        minSdk = 26
+        minSdk = 29
         targetSdk = 36
         versionCode = 1
         versionName = "2.0"
@@ -34,10 +34,6 @@ android {
     buildFeatures {
         compose = true
     }
-}
-
-kotlin {
-    jvmToolchain(11)
 }
 
 dependencies {

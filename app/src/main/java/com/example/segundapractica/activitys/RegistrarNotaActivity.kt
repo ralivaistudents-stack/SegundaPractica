@@ -1,53 +1,25 @@
 package com.example.segundapractica.activitys
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.widget.Toast
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Note
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,14 +27,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.segundapractica.config.RetrofitInstance
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
 import com.example.segundapractica.data.modelos.Nota
+import com.example.segundapractica.data.repository.AgendaRepository
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RegistrarNotaActivity(onNavigateBack: () -> Unit) {
     val context = LocalContext.current
+    val repository = remember { AgendaRepository(context) }
     val scope = rememberCoroutineScope()
 
     var tabSeleccionado by remember { mutableIntStateOf(0) }
@@ -73,20 +49,57 @@ fun RegistrarNotaActivity(onNavigateBack: () -> Unit) {
     var categoria by remember { mutableStateOf("General") }
     var expandirCategoria by remember { mutableStateOf(false) }
     var cargandoGuardar by remember { mutableStateOf(false) }
+    var escuchandoTitulo by remember { mutableStateOf(false) }
+    var escuchandoContenido by remember { mutableStateOf(false) }
 
     var notas by remember { mutableStateOf<List<Nota>>(emptyList()) }
     var cargandoNotas by remember { mutableStateOf(false) }
+    var notaAEditar by remember { mutableStateOf<Nota?>(null) }
 
     val opcionesCategoria = listOf("General", "Importante", "Recordatorio", "Idea", "Otro")
+
+    val speechRecognizer = remember { SpeechRecognizer.createSpeechRecognizer(context) }
+
+    DisposableEffect(Unit) { onDispose { speechRecognizer.destroy() } }
+
+    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    fun iniciarVoz(onResult: (String) -> Unit, onEscuchando: (Boolean) -> Unit) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        onEscuchando(true)
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("es", "MX").toString())
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        speechRecognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(results: Bundle) {
+                val res = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                if (!res.isNullOrEmpty()) onResult(res[0])
+                onEscuchando(false)
+            }
+            override fun onError(error: Int) { onEscuchando(false) }
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        speechRecognizer.startListening(intent)
+    }
 
     fun cargarNotas() {
         scope.launch {
             cargandoNotas = true
             try {
-                val response = RetrofitInstance.apiService.obtenerNotas()
-                if (response.isSuccessful) notas = response.body() ?: emptyList()
+                notas = repository.getNotas()
             } catch (e: Exception) {
-                Toast.makeText(context, "Error al cargar notas: ${e.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
             } finally {
                 cargandoNotas = false
             }
@@ -94,6 +107,29 @@ fun RegistrarNotaActivity(onNavigateBack: () -> Unit) {
     }
 
     LaunchedEffect(tabSeleccionado) { if (tabSeleccionado == 1) cargarNotas() }
+
+    // Edit dialog
+    if (notaAEditar != null) {
+        EditarNotaDialog(
+            nota = notaAEditar!!,
+            onDismiss = { notaAEditar = null },
+            onGuardar = { notaEditada ->
+                val id = notaAEditar!!.id
+                notaAEditar = null
+                if (id != null) {
+                    scope.launch {
+                        try {
+                            repository.actualizarNota(id, notaEditada)
+                            cargarNotas()
+                            Toast.makeText(context, "✅ Nota actualizada", Toast.LENGTH_SHORT).show()
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -121,11 +157,7 @@ fun RegistrarNotaActivity(onNavigateBack: () -> Unit) {
         Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
             TabRow(selectedTabIndex = tabSeleccionado) {
                 tabs.forEachIndexed { index, label ->
-                    Tab(
-                        selected = tabSeleccionado == index,
-                        onClick = { tabSeleccionado = index },
-                        text = { Text(label) }
-                    )
+                    Tab(selected = tabSeleccionado == index, onClick = { tabSeleccionado = index }, text = { Text(label) })
                 }
             }
 
@@ -136,49 +168,59 @@ fun RegistrarNotaActivity(onNavigateBack: () -> Unit) {
                         .padding(16.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    OutlinedTextField(
-                        value = titulo,
-                        onValueChange = { titulo = it },
-                        label = { Text("Título de la nota *") },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Note, contentDescription = null) }
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = contenido,
-                        onValueChange = { contenido = it },
-                        label = { Text("Contenido de la nota") },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        minLines = 5,
-                        maxLines = 10
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    ExposedDropdownMenuBox(
-                        expanded = expandirCategoria,
-                        onExpandedChange = { expandirCategoria = !expandirCategoria }
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
-                            value = categoria,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Categoría") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandirCategoria) },
-                            modifier = Modifier.fillMaxWidth().menuAnchor(),
-                            shape = RoundedCornerShape(12.dp)
+                            value = titulo,
+                            onValueChange = { titulo = it },
+                            label = { Text("Título de la nota *") },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Default.Note, contentDescription = null) }
                         )
-                        ExposedDropdownMenu(
-                            expanded = expandirCategoria,
-                            onDismissRequest = { expandirCategoria = false }
+                        IconButton(
+                            onClick = { iniciarVoz(onResult = { titulo = it }, onEscuchando = { escuchandoTitulo = it }) },
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         ) {
-                            opcionesCategoria.forEach { opcion ->
-                                DropdownMenuItem(
-                                    text = { Text(opcion) },
-                                    onClick = { categoria = opcion; expandirCategoria = false }
-                                )
-                            }
+                            Icon(
+                                if (escuchandoTitulo) Icons.Default.MicOff else Icons.Default.Mic,
+                                contentDescription = "Voz título",
+                                tint = if (escuchandoTitulo) Color(0xFFE53935) else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    if (escuchandoTitulo) Text("🎤 Escuchando título...", style = MaterialTheme.typography.labelSmall, color = Color(0xFFE53935))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = contenido,
+                            onValueChange = { contenido = it },
+                            label = { Text("Contenido de la nota") },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            minLines = 4, maxLines = 8
+                        )
+                        IconButton(
+                            onClick = { iniciarVoz(onResult = { contenido = it }, onEscuchando = { escuchandoContenido = it }) },
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        ) {
+                            Icon(
+                                if (escuchandoContenido) Icons.Default.MicOff else Icons.Default.Mic,
+                                contentDescription = "Voz contenido",
+                                tint = if (escuchandoContenido) Color(0xFFE53935) else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    if (escuchandoContenido) Text("🎤 Escuchando contenido...", style = MaterialTheme.typography.labelSmall, color = Color(0xFFE53935))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    ExposedDropdownMenuBox(expanded = expandirCategoria, onExpandedChange = { expandirCategoria = !expandirCategoria }) {
+                        OutlinedTextField(
+                            value = categoria, onValueChange = {}, readOnly = true, label = { Text("Categoría") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandirCategoria) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(), shape = RoundedCornerShape(12.dp)
+                        )
+                        ExposedDropdownMenu(expanded = expandirCategoria, onDismissRequest = { expandirCategoria = false }) {
+                            opcionesCategoria.forEach { op -> DropdownMenuItem(text = { Text(op) }, onClick = { categoria = op; expandirCategoria = false }) }
                         }
                     }
                     Spacer(modifier = Modifier.height(24.dp))
@@ -191,14 +233,9 @@ fun RegistrarNotaActivity(onNavigateBack: () -> Unit) {
                             cargandoGuardar = true
                             scope.launch {
                                 try {
-                                    val nota = Nota(tituloNota = titulo, contenidoNota = contenido, categoriaNota = categoria)
-                                    val response = RetrofitInstance.apiService.crearNota(nota)
-                                    if (response.isSuccessful) {
-                                        Toast.makeText(context, "✅ Nota guardada", Toast.LENGTH_SHORT).show()
-                                        titulo = ""; contenido = ""; categoria = "General"
-                                    } else {
-                                        Toast.makeText(context, "Error: ${response.code()}", Toast.LENGTH_SHORT).show()
-                                    }
+                                    repository.crearNota(Nota(tituloNota = titulo, contenidoNota = contenido, categoriaNota = categoria))
+                                    Toast.makeText(context, "✅ Nota guardada", Toast.LENGTH_SHORT).show()
+                                    titulo = ""; contenido = ""; categoria = "General"
                                 } catch (e: Exception) {
                                     Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
                                 } finally {
@@ -209,21 +246,13 @@ fun RegistrarNotaActivity(onNavigateBack: () -> Unit) {
                         enabled = !cargandoGuardar,
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                         shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text(if (cargandoGuardar) "Guardando..." else "💾 Guardar Nota", fontWeight = FontWeight.Bold)
-                    }
+                    ) { Text(if (cargandoGuardar) "Guardando..." else "💾 Guardar Nota", fontWeight = FontWeight.Bold) }
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(14.dp)
-                    ) { Text("Cancelar") }
+                    OutlinedButton(onClick = onNavigateBack, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Cancelar") }
                 }
 
                 1 -> when {
-                    cargandoNotas -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
+                    cargandoNotas -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     notas.isEmpty() -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("📝", style = MaterialTheme.typography.displayMedium)
@@ -255,27 +284,67 @@ fun RegistrarNotaActivity(onNavigateBack: () -> Unit) {
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text("📂 ${nota.categoriaNota}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                     }
-                                    IconButton(onClick = {
-                                        nota.id?.let { id ->
-                                            scope.launch {
-                                                try {
-                                                    val resp = RetrofitInstance.apiService.eliminarNota(id)
-                                                    if (resp.isSuccessful) {
-                                                        notas = notas.filter { it.id != id }
-                                                        Toast.makeText(context, "Nota eliminada", Toast.LENGTH_SHORT).show()
-                                                    }
-                                                } catch (e: Exception) {
-                                                    Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
-                                                }
-                                            }
-                                        }
-                                    }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = Color(0xFFE53935))
+                                    IconButton(onClick = { notaAEditar = nota }) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Editar", tint = MaterialTheme.colorScheme.primary)
                                     }
                                 }
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditarNotaDialog(nota: Nota, onDismiss: () -> Unit, onGuardar: (Nota) -> Unit) {
+    val context = LocalContext.current
+    var titulo by remember { mutableStateOf(nota.tituloNota) }
+    var contenido by remember { mutableStateOf(nota.contenidoNota) }
+    var categoria by remember { mutableStateOf(nota.categoriaNota) }
+    var expandirCategoria by remember { mutableStateOf(false) }
+    val opcionesCategoria = listOf("General", "Importante", "Recordatorio", "Idea", "Otro")
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
+                Text("Editar Nota", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                Spacer(modifier = Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = titulo, onValueChange = { titulo = it }, label = { Text("Título *") },
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), singleLine = true
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = contenido, onValueChange = { contenido = it }, label = { Text("Contenido") },
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), minLines = 3, maxLines = 6
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                ExposedDropdownMenuBox(expanded = expandirCategoria, onExpandedChange = { expandirCategoria = !expandirCategoria }) {
+                    OutlinedTextField(
+                        value = categoria, onValueChange = {}, readOnly = true, label = { Text("Categoría") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandirCategoria) },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(), shape = RoundedCornerShape(12.dp)
+                    )
+                    ExposedDropdownMenu(expanded = expandirCategoria, onDismissRequest = { expandirCategoria = false }) {
+                        opcionesCategoria.forEach { op -> DropdownMenuItem(text = { Text(op) }, onClick = { categoria = op; expandirCategoria = false }) }
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Cancelar") }
+                    Button(
+                        onClick = {
+                            if (titulo.isBlank()) {
+                                Toast.makeText(context, "El título es obligatorio", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            onGuardar(nota.copy(tituloNota = titulo, contenidoNota = contenido, categoriaNota = categoria))
+                        },
+                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)
+                    ) { Text("Guardar") }
                 }
             }
         }

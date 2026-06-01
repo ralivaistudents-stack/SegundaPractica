@@ -19,6 +19,9 @@ interface ApiService {
     @GET("api/obtener-tareas")
     suspend fun obtenerTareas(): Response<List<Tarea>>
 
+    @GET("api/obtener-tareas-hoy")
+    suspend fun obtenerTareasHoy(): Response<List<Tarea>>
+
     @GET("api/obtener-tarea/{id}")
     suspend fun obtenerTareaPorId(@Path("id") id: String): Response<Tarea>
 
@@ -34,6 +37,9 @@ interface ApiService {
 
     @GET("api/obtener-notas")
     suspend fun obtenerNotas(): Response<List<Nota>>
+
+    @PUT("api/actualizar-nota/{id}")
+    suspend fun actualizarNota(@Path("id") id: String, @Body nota: Nota): Response<Any>
 
     @DELETE("api/eliminar-nota/{id}")
     suspend fun eliminarNota(@Path("id") id: String): Response<Any>

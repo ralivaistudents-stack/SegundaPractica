@@ -16,9 +16,8 @@ import androidx.fragment.app.FragmentActivity
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.example.segundapractica.activitys.EliminarActividadActivity
+import com.example.segundapractica.activitys.AdministrarActividadesActivity
 import com.example.segundapractica.activitys.HomeActivity
-import com.example.segundapractica.activitys.ListaActividadesActivity
 import com.example.segundapractica.activitys.LoginActivity
 import com.example.segundapractica.activitys.RegistrarActividadActivity
 import com.example.segundapractica.activitys.RegistrarNotaActivity
@@ -68,9 +67,8 @@ class MainActivity : FragmentActivity() {
                             HomeActivity(
                                 onNavigateToRegistrarActividad = { navController.navigate("registrar_actividad") },
                                 onNavigateToVerActividades = { navController.navigate("ver_actividades") },
-                                onNavigateToEliminarActividad = { navController.navigate("eliminar_actividad") },
-                                onNavigateToRegistrarNota = { navController.navigate("registrar_nota") },
-                                onNavigateToListaActividades = { navController.navigate("lista_actividades") }
+                                onNavigateToAdministrarActividades = { navController.navigate("administrar_actividades") },
+                                onNavigateToRegistrarNota = { navController.navigate("registrar_nota") }
                             )
                         }
                         composable("registrar_actividad") {
@@ -79,14 +77,11 @@ class MainActivity : FragmentActivity() {
                         composable("ver_actividades") {
                             VerActividadesActivity(onNavigateBack = { navController.popBackStack() })
                         }
-                        composable("eliminar_actividad") {
-                            EliminarActividadActivity(onNavigateBack = { navController.popBackStack() })
+                        composable("administrar_actividades") {
+                            AdministrarActividadesActivity(onNavigateBack = { navController.popBackStack() })
                         }
                         composable("registrar_nota") {
                             RegistrarNotaActivity(onNavigateBack = { navController.popBackStack() })
-                        }
-                        composable("lista_actividades") {
-                            ListaActividadesActivity(onNavigateBack = { navController.popBackStack() })
                         }
                     }
                 }
